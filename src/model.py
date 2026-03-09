@@ -18,7 +18,7 @@ class DynamicMLP(nn.Module):
 
         self.activation = nn.ReLU()
 
-    def forward(self, x):
+    def forward(self, x):   
         for i in range(len(self.layers) - 1):
             x = self.layers[i](x)
             x = self.activation(x)

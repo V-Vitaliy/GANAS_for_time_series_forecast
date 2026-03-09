@@ -53,4 +53,4 @@ class FitnessEvaluator:
         complexity_penalty = 0.01 * (sum(mask) + sum(genome['layers']))
         fitness = 1.0 / (rmse + complexity_penalty + 1e-6)
 
-        return fitness
+        return fitness, rmse

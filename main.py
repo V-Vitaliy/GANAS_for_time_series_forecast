@@ -1,50 +1,55 @@
-from torch.nn.functional import max_pool1d_with_indices
-
 from src.data_loader import TimeSeriesDataset
 from src.genetic import GeneticAlgorithm
 from src.fitness import FitnessEvaluator
-import torch
+from src.evolution_analyzer import EvolutionAnalyzer
+from src.utils import ResultsLogger
 
 def main():
-    # 1. Подготовка данных
-    # Задание: Укажи путь к AirPassengers.csv, выбери max_window_size (например, 12)
-    data = TimeSeriesDataset('data/AirPassengers.csv')
-    train_x, train_y, test_x, test_y = data.prepare_data(max_window_size=12)
+    try:
+        loader = TimeSeriesDataset('data/AirPassengers.csv')
+        train_x, train_y, test_x, test_y = loader.prepare_data(max_window_size=12)
+    except FileNotFoundError:
+        print("Ошибка: Файл AirPassengers.csv не найден в папке data/")
+        return
 
+    logger = ResultsLogger()
 
-    # 2. Настройка GA
-    # Задание: Инициализируй GA с размером популяции (например, 10 или 20)
-    ga = GeneticAlgorithm(10, 12)
-
-
-    # 3. Настройка оценщика
+    max_features = 12
+    ga = GeneticAlgorithm(population_size=12, max_features=max_features)
     evaluator = FitnessEvaluator(train_x, train_y, test_x, test_y)
 
-    num_generations = 10 # Для начала возьми немного
+    num_generations = 10
 
     for gen in range(num_generations):
-        print(f"--- Поколение {gen} ---")
 
-        # Задание:
-        # 1. Пройдись циклом по ga.population.
-        # 2. Для каждого individual вызови evaluator.evaluate(individual).
-        # 3. Присвой результат в individual.fitness.
+        for i, ind in enumerate(ga.population):
 
-        for individual in ga.population:
-            fitness = evaluator.evaluate(individual)
-            individual.fitness = fitness
-            print(f"Fitness: {individual.fitness:.4f}")
+            ind.fitness,rmse = evaluator.evaluate(ind)
+            print(f"Gen {gen} | Ind {i+1}/{len(ga.population)} | Fitness: {ind.fitness:.4f}", end='\r')
+            logger.log_individual(gen,i,ind,rmse)
 
-        # 4. Логирование результатов
-        # Задание: Найди лучшую особь (с макс. fitness) и выведи её RMSE и геном.
+
+        # Поиск лучшего
         best_ind = max(ga.population, key=lambda x: x.fitness)
-        print(f"Лучший Fitness: {best_ind.fitness:.4f}")
-        print(f"Лучший геном: {best_ind.genome}")
 
-        # 5. Эволюция
-        # Создаем следующее поколение (кроме последнего шага)
+        print(f"\n--- Поколение {gen} завершено ---")
+        print(f"Лучший Fitness: {best_ind.fitness:.6f}")
+        print(f"Лучшие лаги (маска): {best_ind.genome['feature_mask']}")
+        print(f"Архитектура: {best_ind.genome['layers']}, LR: {best_ind.genome['lr']:.4f}")
+        print("-" * 30)
+
+        # Эволюция
         if gen < num_generations - 1:
             ga.evolve()
+
+    print("\nОптимизация завершена!")
+    final_best = max(ga.population, key=lambda x: x.fitness)
+    print(f"Итоговая лучшая архитектура: {final_best.genome['layers']}")
+
+    analyzer = EvolutionAnalyzer('results/evolution_history.csv')
+    analyzer.save_report('results/final_evolution_report.pdf')
+
+    print("Все готово! Проверь файл results/final_evolution_report.pdf")
 
 if __name__ == "__main__":
     main()
