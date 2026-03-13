@@ -10,13 +10,6 @@
             </Attribute>
           </value>
         </entry>
-        <entry key="\results\evolution_history.csv">
-          <value>
-            <Attribute>
-              <option name="separator" value="," />
-            </Attribute>
-          </value>
-        </entry>
       </map>
     </option>
   </component>
