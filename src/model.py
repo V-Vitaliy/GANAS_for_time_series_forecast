@@ -3,10 +3,11 @@ import torch.nn as nn
 
 class DynamicMLP(nn.Module):
     def __init__(self, input_size, hidden_layers, output_size=1):
-
+        """
+        Inicjalizacja dynamicznego MLP.
+        """
         super(DynamicMLP, self).__init__()
         self.layers = nn.ModuleList()
-
 
         current_dim = input_size
         all_layers = hidden_layers.copy()
@@ -25,12 +26,12 @@ class DynamicMLP(nn.Module):
         x = self.layers[-1](x)
         return x
 
-# Проверка в PyCharm:
+# Testowanie w PyCharm:
 if __name__ == "__main__":
-    # # Тестовый прогон:
+    # # Przebieg testowy:
     # model = DynamicMLP(input_size=5, hidden_layers=[32, 16])
-    # test_input = torch.randn(10, 5) # 10 примеров, 5 фичей
+    # test_input = torch.randn(10, 5) # 10 przykładów, 5 cech
     # output = model(test_input)
-    # print(output.shape) # Ожидаем [10, 1]
+    # print(output.shape) # Oczekujemy [10, 1]
     # print(output)
     pass
