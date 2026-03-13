@@ -9,7 +9,7 @@ def main():
         loader = TimeSeriesDataset('data/AirPassengers.csv')
         train_x, train_y, test_x, test_y = loader.prepare_data(max_window_size=12)
     except FileNotFoundError:
-        print("Ошибка: Файл AirPassengers.csv не найден в папке data/")
+        print("Błąd: Plik AirPassengers.csv nie został znaleziony w folderze data/")
         return
 
     logger = ResultsLogger()
@@ -24,32 +24,32 @@ def main():
 
         for i, ind in enumerate(ga.population):
 
-            ind.fitness,rmse = evaluator.evaluate(ind)
+            ind.fitness, rmse = evaluator.evaluate(ind)
             print(f"Gen {gen} | Ind {i+1}/{len(ga.population)} | Fitness: {ind.fitness:.4f}", end='\r')
-            logger.log_individual(gen,i,ind,rmse)
+            logger.log_individual(gen, i, ind, rmse)
 
 
-        # Поиск лучшего
+        # Szukanie najlepszego
         best_ind = max(ga.population, key=lambda x: x.fitness)
 
-        print(f"\n--- Поколение {gen} завершено ---")
-        print(f"Лучший Fitness: {best_ind.fitness:.6f}")
-        print(f"Лучшие лаги (маска): {best_ind.genome['feature_mask']}")
-        print(f"Архитектура: {best_ind.genome['layers']}, LR: {best_ind.genome['lr']:.4f}")
+        print(f"\n--- Pokolenie {gen} zakończone ---")
+        print(f"Najlepszy Fitness: {best_ind.fitness:.6f}")
+        print(f"Najlepsze opóźnienia (maska): {best_ind.genome['feature_mask']}")
+        print(f"Architektura: {best_ind.genome['layers']}, LR: {best_ind.genome['lr']:.4f}")
         print("-" * 30)
 
-        # Эволюция
+        # Ewolucja
         if gen < num_generations - 1:
             ga.evolve()
 
-    print("\nОптимизация завершена!")
+    print("\nOptymalizacja zakończona!")
     final_best = max(ga.population, key=lambda x: x.fitness)
-    print(f"Итоговая лучшая архитектура: {final_best.genome['layers']}")
+    print(f"Ostateczna najlepsza architektura: {final_best.genome['layers']}")
 
     analyzer = EvolutionAnalyzer('results/evolution_history.csv')
     analyzer.save_report('results/final_evolution_report.pdf')
 
-    print("Все готово! Проверь файл results/final_evolution_report.pdf")
+    print("Wszystko gotowe! Sprawdź plik results/final_evolution_report.pdf")
 
 if __name__ == "__main__":
     main()
