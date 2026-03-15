@@ -2,21 +2,21 @@ import random
 import numpy as np
 
 class Individual:
-    def __init__(self, max_features=10, max_layers=4):
+    def __init__(self, max_features=8, max_layers=4):
         num_layers = random.randint(2, max_layers)
         self.genome = {
             'feature_mask': [random.randint(0, 1) for _ in range(max_features)],
             'sma_choice': random.randint(0, 2), # 0 - nie używać, 1 - SMA_10, 2 - SMA_50
             'model_type' : random.choice(['mlp', 'lstm', 'rnn', 'lnn']),
             'layers': [random.choice([8, 16, 32, 64, 128]) for _ in range(num_layers)],
-            'lr': np.random.uniform(0.0001, 0.01),
+            'lr': np.random.uniform(0.0001, 0.003),
             'epochs': np.random.randint(30, 100),
             'batch_size': 32
         }
         self.fitness = 0.0
 
 class GeneticAlgorithm:
-    def __init__(self, population_size, max_features):
+    def __init__(self, population_size, max_features=10):
         self.population_size = population_size
         self.max_features = max_features
         self.population = []
