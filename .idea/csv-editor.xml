@@ -3,14 +3,21 @@
   <component name="CsvFileAttributes">
     <option name="attributeMap">
       <map>
-        <entry key="\data\AirPassengers.csv">
+        <entry key="\data\NVDA_stock_data.csv">
           <value>
             <Attribute>
               <option name="separator" value="," />
             </Attribute>
           </value>
         </entry>
-        <entry key="\data\NVDA_stock_data.csv">
+        <entry key="\data\Test_data.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="\results\best_individuals_only.csv">
           <value>
             <Attribute>
               <option name="separator" value="," />
