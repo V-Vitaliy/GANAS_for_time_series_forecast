@@ -2,40 +2,37 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 import numpy as np
+import math
 
+# Importujemy nasz hybrydowy model
 from .model import HybridModel
 
 class FitnessEvaluator:
-    def __init__(self, train_x, train_y, test_x, test_y, seq_len):
+    def __init__(self, data_2d):
         """
-        Klasa odpowiedzialna za ocenę (fitness) pojedynczego osobnika.
-        Otrzymuje pełne dane 3D: (Batch, Seq_Len, Max_Features).
+        Wersja 2.0: Ewaluator otrzymuje CAŁY zbiór danych w postaci płaskiej tablicy 2D.
+        Kształt: (N_samples, 14)
         """
-        self.train_x = torch.tensor(train_x, dtype=torch.float32)
-        self.train_y = torch.tensor(train_y, dtype=torch.float32)
-        self.test_x = torch.tensor(test_x, dtype=torch.float32)
-        self.test_y = torch.tensor(test_y, dtype=torch.float32)
-        self.seq_len = seq_len
+        self.data = torch.tensor(data_2d, dtype=torch.float32)
 
-        # Mapowanie indeksów kolumn
-        # Zakładamy kolejność: 0:Log_Returns, 1:Volume, 2:Volume_Change, 3:RSI,
-        # 4:Volatility, 5:Momentum, 6:Log_Intraday_Return, 7:Daily_Range, 8:SMA_10, 9:SMA_50
-        self.feature_mapping = {
-            'Log_Returns': 0, 'Volume': 1, 'Volume_Change': 2, 'RSI': 3,
-            'Volatility': 4, 'Momentum': 5, 'Log_Intraday_Return': 6, 'Daily_Range': 7
-        }
-        self.sma_10_idx = 8
-        self.sma_50_idx = 9
+        # Mapowanie indeksów kolumn (zgodnie z nowym data_loader.py)
+        # 0:'Open', 1:'High', 2:'Low', 3:'Close', 4:'Log_Returns',
+        # 5:'Volume', 6:'Volume_Change', 7:'RSI', 8:'Volatility',
+        # 9:'Momentum', 10:'Log_Intraday_Return', 11:'Daily_Range',
+        # 12:'SMA_10', 13:'SMA_50'
+        self.log_returns_idx = 4
+        self.sma_10_idx = 12
+        self.sma_50_idx = 13
 
     def _get_active_features(self, genome):
         """
-        Prywatna metoda tłumacząca genom na listę indeksów kolumn,
-        które zostaną użyte do uczenia modelu.
+        Tłumaczy genom na listę indeksów kolumn (uwzględniając OHLC).
         """
         active_indices = []
         mask = genome['feature_mask']
 
-        # Dodajemy wszystkie cechy wybrane w genomie do active_indices
+        # W masce mamy 12 bitów (4 na OHLC + 8 na wskaźniki bez SMA)
+        # Indeksy od 0 do 11 w self.data pokrywają się idealnie.
         for i, active in enumerate(mask):
             if active:
                 active_indices.append(i)
@@ -48,85 +45,127 @@ class FitnessEvaluator:
 
         # Zabezpieczenie przed pustą maską
         if not active_indices:
-            active_indices.append(0)
+            active_indices.append(self.log_returns_idx)
 
-        return active_indices
+        return sorted(active_indices)
+
+    def count_parameters(self, model):
+        """
+        Zlicza wszystkie trenowalne parametry modelu.
+        """
+        return sum(p.numel() for p in model.parameters() if p.requires_grad)
 
     def evaluate(self, individual):
         """
-        Główna metoda oceniająca. Zwraca wartość RMSE.
+        Dynamiczna ewaluacja osobnika.
+        Tnie dane "w locie" i zwraca Sharpe Ratio jako Fitness.
         """
         genome = individual.genome
+        seq_len = genome['seq_len']
+        horizon = genome['horizon']
 
-        # 1. Filtrowanie cech na podstawie genomu
         active_indices = self._get_active_features(genome)
         input_size = len(active_indices)
-        filtered_train_x = self.train_x[:, :, active_indices]
-        filtered_test_x = self.test_x[:, :, active_indices]
 
-        # 2. Inicjalizacja wybranego modelu
-        model = HybridModel(
-            input_size=input_size,
-            hidden_layers=genome['layers'],
-            seq_len=self.seq_len,
-            model_type=genome['model_type']
-        )
+        # --- Dynamiczne cięcie danych (Dynamic Windowing) ---
+        X, y = [], []
+        # Dodajemy +1, aby upewnić się, że zbierzemy również ostatnie okno
+        for i in range(len(self.data) - seq_len - horizon + 1):
+            X.append(self.data[i:i+seq_len, active_indices])
+            # Predykcja na konkretny dzień w przyszłości w kolumnie Log_Returns
+            y.append(self.data[i+seq_len+horizon-1, self.log_returns_idx])
 
-        # Zabezpieczenie LNN: Jeśli wybrano 'lnn', a model nie ma atrybutu 'rnn'
-        if genome['model_type'] == 'lnn' and not hasattr(model, 'rnn'):
-            return 999.0
+        # Używamy torch.stack, ponieważ mamy do czynienia z listą tensorów
+        X_tensor = torch.stack(X)
+        y_tensor = torch.stack(y)
 
-        # 3. Parametry uczenia
-        criterion = nn.MSELoss()
-        optimizer = optim.Adam(model.parameters(), lr=genome['lr'])
-        epochs = genome['epochs']
-        batch_size = genome['batch_size']
+        # --- Walk-Forward Evaluation (Zamiast statycznego 80/20) ---
+        num_folds = 4
+        fold_size = len(X_tensor) // num_folds
+        all_sharpes, all_rmses = [], []
 
-        # 4. Pętla uczenia (Training Loop)
-        model.train()
-        dataset_size = filtered_train_x.size(0)
+        # ZABEZPIECZENIE: Zapisanie metryk wielkości modelu (robimy to raz przed pętlą)
+        # Import potrzebny do sprawdzenia LNN
+        from .model import NCPS_AVAILABLE
+        model_dummy = HybridModel(input_size=input_size,
+                                  hidden_layers=genome['layers'],
+                                  seq_len=seq_len,
+                                  model_type=genome['model_type'])
 
-        for epoch in range(epochs):
-            # Tasowanie (shuffling) okien czasowych, aby zapobiec przeuczeniu.
-            # Ważne: tasujemy kolejność niezależnych okien, a nie dni wewnątrz pojedynczego okna.
-            permutation = torch.randperm(dataset_size)
+        if not hasattr(individual, 'metrics'):
+            individual.metrics = {}
+        individual.metrics['model_size'] = self.count_parameters(model_dummy)
 
-            for i in range(0, dataset_size, batch_size):
-                batch_indices = permutation[i:i + batch_size]
-                batch_x = filtered_train_x[batch_indices]
-                batch_y = self.train_y[batch_indices]
+        if genome['model_type'] == 'lnn' and not NCPS_AVAILABLE:
+            return -999.0, 999.0
 
-                # Wyzerowanie gradientów przed nową iteracją
-                optimizer.zero_grad()
+        #Pętla musi startować od k=1, inaczej train_x będzie puste
+        for k in range(1, num_folds):
+            train_x = X_tensor[0 : k * fold_size]
+            train_y = y_tensor[0 : k * fold_size]
 
-                # Forward pass (przepuszczenie danych przez model)
-                outputs = model(batch_x)
+            # Zabezpieczenie dla ostatniego folda, by wziąć resztę danych (jeśli nie dzieli się bez reszty)
+            if k == num_folds - 1:
+                test_x = X_tensor[k * fold_size :]
+                test_y = y_tensor[k * fold_size :]
+            else:
+                test_x = X_tensor[k * fold_size : (k + 1) * fold_size]
+                test_y = y_tensor[k * fold_size : (k + 1) * fold_size]
 
-                # Obliczenie błędu. Używamy squeeze(), aby upewnić się,
-                # że tensory mają ten sam wymiar np. (Batch) zamiast (Batch, 1)
-                loss = criterion(outputs.squeeze(), batch_y.squeeze())
+            model = HybridModel(input_size=input_size,
+                                hidden_layers=genome['layers'],
+                                seq_len=seq_len,
+                                model_type=genome['model_type'])
 
-                # Backward pass (obliczenie gradientów)
-                loss.backward()
+            epochs = genome['epochs']
+            lr = genome['lr']
+            batch_size = genome['batch_size']
+            optimizer = optim.Adam(model.parameters(), lr=lr)
+            criterion = nn.MSELoss()
 
-                # Gradient clipping: zabezpieczenie przed wybuchającymi gradientami
-                # (exploding gradients), bardzo częsty problem w sieciach RNN i LSTM.
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            model.train()
+            for epoch in range(epochs):
+                perm = torch.randperm(len(train_x))
+                for batch_idx in range(0, len(train_x), batch_size):
+                    batch_x = train_x[perm[batch_idx:batch_idx+batch_size]]
+                    batch_y = train_y[perm[batch_idx:batch_idx+batch_size]]
 
-                # Aktualizacja wag
-                optimizer.step()
+                    optimizer.zero_grad()
+                    output = model(batch_x)
 
-        # 5. Ewaluacja na zbiorze testowym (Validation Loop)
-        model.eval()
-        with torch.no_grad():
-            test_outputs = model(filtered_test_x)
+                    # .squeeze(), żeby uniknąć błędu wymiarów
+                    loss = criterion(output.squeeze(), batch_y.squeeze())
+                    loss.backward()
 
-            loss_test = criterion(test_outputs.squeeze(), self.test_y.squeeze())
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                    optimizer.step()
 
-            rmse = torch.sqrt(loss_test).item()
+            model.eval()
+            with torch.no_grad():
+                predictions = model(test_x)
+                signals = torch.where(predictions > 0, 1.0, -1.0)
 
-        # Obliczamy Fitness (im mniejszy błąd, tym wyższy fitness)
-        # Dodajemy 1e-6, aby uniknąć dzielenia przez zero w przypadku idealnej predykcji
-        individual.fitness = 1.0 / (rmse + 1e-6)
+                strategy_returns = signals.squeeze() * test_y.squeeze()
 
-        return rmse
+                # Odjęcie płaskiej opłaty (np. 0.1% na zwrot dzienny ze względu na wahania kursów)
+                strategy_returns = strategy_returns - 0.001
+
+                # Bezpieczne obliczanie odchylenia standardowego (zapobieganie dzieleniu przez 0)
+                std_returns = strategy_returns.std() + 1e-9
+
+                # Obliczenie wartości Sharpe (wypakowanie liczby z tensora przez .item())
+                sharpe_ratio = ((strategy_returns.mean() / std_returns) * math.sqrt(252)).item()
+
+                # Prawidłowe obliczenie RMSE
+                mse = criterion(predictions.squeeze(), test_y.squeeze())
+                rmse = torch.sqrt(mse).item()
+
+                all_sharpes.append(sharpe_ratio)
+                all_rmses.append(rmse)
+
+        # Obliczenie średnich wartości ze wszystkich kroków Walk-Forward
+        final_sharpe = float(np.mean(all_sharpes))
+        final_rmse = float(np.mean(all_rmses))
+
+        individual.fitness = final_sharpe
+        return final_sharpe, final_rmse
