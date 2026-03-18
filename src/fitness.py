@@ -11,14 +11,15 @@ from src.model import HybridModel
 class FitnessEvaluator:
     def __init__(self, data_2d):
         """
-        Wersja 2.0: Ewaluator otrzymuje CAŁY zbiór danych w postaci płaskiej tablicy 2D.
-        Automatycznie wykrywa i włącza akcelerację GPU (CUDA) lub CPU.
+        Wersja 2.0 GPU: Ewaluator otrzymuje CAŁY zbiór danych w postaci płaskiej tablicy 2D.
+        Automatycznie wykrywa i włącza akcelerację GPU (CUDA).
         """
-        # 1. WYKRYWANIE GPU: Sprawdzamy, czy Colab przydzielił nam kartę graficzną
+        # 1. WYKRYWANIE GPU
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         print(f"Ewaluator używa urządzenia: {self.device.type.upper()}")
 
-        # 2. PRZESŁANIE DANYCH: Ładujemy CAŁY dataset do pamięci urządzenia
+        # 2. PRZESŁANIE DANYCH NA GPU: Ładujemy CAŁY dataset do pamięci VRAM (jest mały, więc wejdzie bez problemu)
+        # Dzięki temu unikamy powolnego kopiowania danych z RAM do VRAM na każdej epoce!
         self.data = torch.tensor(data_2d, dtype=torch.float32).to(self.device)
 
         # Mapowanie indeksów kolumn
@@ -79,7 +80,7 @@ class FitnessEvaluator:
         fold_size = len(X_tensor) // num_folds
         all_sharpes, all_rmses = [], []
 
-        from src.model import NCPS_AVAILABLE
+        from .model import NCPS_AVAILABLE
 
         # 3. WYSŁANIE MODELU NA GPU: Inicjalizujemy model i od razu przenosimy na kartę
         model_dummy = HybridModel(input_size=input_size,
