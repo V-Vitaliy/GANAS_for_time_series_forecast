@@ -3,23 +3,25 @@ import torch.nn as nn
 import torch.optim as optim
 import numpy as np
 import math
+import concurrent.futures # Dodano do wielowątkowości/wieloprocesowości
 
 # Importujemy nasz hybrydowy model
-from .model import HybridModel
+from src.model import HybridModel
 
 class FitnessEvaluator:
     def __init__(self, data_2d):
         """
         Wersja 2.0: Ewaluator otrzymuje CAŁY zbiór danych w postaci płaskiej tablicy 2D.
-        Kształt: (N_samples, 14)
+        Automatycznie wykrywa i włącza akcelerację GPU (CUDA) lub CPU.
         """
-        self.data = torch.tensor(data_2d, dtype=torch.float32)
+        # 1. WYKRYWANIE GPU: Sprawdzamy, czy Colab przydzielił nam kartę graficzną
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        print(f"Ewaluator używa urządzenia: {self.device.type.upper()}")
 
-        # Mapowanie indeksów kolumn (zgodnie z nowym data_loader.py)
-        # 0:'Open', 1:'High', 2:'Low', 3:'Close', 4:'Log_Returns',
-        # 5:'Volume', 6:'Volume_Change', 7:'RSI', 8:'Volatility',
-        # 9:'Momentum', 10:'Log_Intraday_Return', 11:'Daily_Range',
-        # 12:'SMA_10', 13:'SMA_50'
+        # 2. PRZESŁANIE DANYCH: Ładujemy CAŁY dataset do pamięci urządzenia
+        self.data = torch.tensor(data_2d, dtype=torch.float32).to(self.device)
+
+        # Mapowanie indeksów kolumn
         self.log_returns_idx = 4
         self.sma_10_idx = 12
         self.sma_50_idx = 13
@@ -31,19 +33,15 @@ class FitnessEvaluator:
         active_indices = []
         mask = genome['feature_mask']
 
-        # W masce mamy 12 bitów (4 na OHLC + 8 na wskaźniki bez SMA)
-        # Indeksy od 0 do 11 w self.data pokrywają się idealnie.
         for i, active in enumerate(mask):
             if active:
                 active_indices.append(i)
 
-        # Obsługa SMA
         if genome['sma_choice'] == 1:
             active_indices.append(self.sma_10_idx)
         elif genome['sma_choice'] == 2:
             active_indices.append(self.sma_50_idx)
 
-        # Zabezpieczenie przed pustą maską
         if not active_indices:
             active_indices.append(self.log_returns_idx)
 
@@ -67,30 +65,27 @@ class FitnessEvaluator:
         active_indices = self._get_active_features(genome)
         input_size = len(active_indices)
 
-        # --- Dynamiczne cięcie danych (Dynamic Windowing) ---
         X, y = [], []
-        # Dodajemy +1, aby upewnić się, że zbierzemy również ostatnie okno
+        # Dane są już na GPU, więc X i y też będą listami tensorów z GPU
         for i in range(len(self.data) - seq_len - horizon + 1):
             X.append(self.data[i:i+seq_len, active_indices])
-            # Predykcja na konkretny dzień w przyszłości w kolumnie Log_Returns
             y.append(self.data[i+seq_len+horizon-1, self.log_returns_idx])
 
-        # Używamy torch.stack, ponieważ mamy do czynienia z listą tensorów
+        # Łączymy listy w tensory robocze
         X_tensor = torch.stack(X)
         y_tensor = torch.stack(y)
 
-        # --- Walk-Forward Evaluation (Zamiast statycznego 80/20) ---
         num_folds = 4
         fold_size = len(X_tensor) // num_folds
         all_sharpes, all_rmses = [], []
 
-        # ZABEZPIECZENIE: Zapisanie metryk wielkości modelu (robimy to raz przed pętlą)
-        # Import potrzebny do sprawdzenia LNN
-        from .model import NCPS_AVAILABLE
+        from src.model import NCPS_AVAILABLE
+
+        # 3. WYSŁANIE MODELU NA GPU: Inicjalizujemy model i od razu przenosimy na kartę
         model_dummy = HybridModel(input_size=input_size,
                                   hidden_layers=genome['layers'],
                                   seq_len=seq_len,
-                                  model_type=genome['model_type'])
+                                  model_type=genome['model_type']).to(self.device)
 
         if not hasattr(individual, 'metrics'):
             individual.metrics = {}
@@ -99,12 +94,10 @@ class FitnessEvaluator:
         if genome['model_type'] == 'lnn' and not NCPS_AVAILABLE:
             return -999.0, 999.0
 
-        #Pętla musi startować od k=1, inaczej train_x będzie puste
         for k in range(1, num_folds):
             train_x = X_tensor[0 : k * fold_size]
             train_y = y_tensor[0 : k * fold_size]
 
-            # Zabezpieczenie dla ostatniego folda, by wziąć resztę danych (jeśli nie dzieli się bez reszty)
             if k == num_folds - 1:
                 test_x = X_tensor[k * fold_size :]
                 test_y = y_tensor[k * fold_size :]
@@ -112,10 +105,11 @@ class FitnessEvaluator:
                 test_x = X_tensor[k * fold_size : (k + 1) * fold_size]
                 test_y = y_tensor[k * fold_size : (k + 1) * fold_size]
 
+            # Inicjalizacja prawdziwego modelu do treningu i wysłanie na GPU
             model = HybridModel(input_size=input_size,
                                 hidden_layers=genome['layers'],
                                 seq_len=seq_len,
-                                model_type=genome['model_type'])
+                                model_type=genome['model_type']).to(self.device)
 
             epochs = genome['epochs']
             lr = genome['lr']
@@ -125,7 +119,9 @@ class FitnessEvaluator:
 
             model.train()
             for epoch in range(epochs):
-                perm = torch.randperm(len(train_x))
+                # Permutacja indeksów (tasowanie) też musi dziać się na GPU
+                perm = torch.randperm(len(train_x), device=self.device)
+
                 for batch_idx in range(0, len(train_x), batch_size):
                     batch_x = train_x[perm[batch_idx:batch_idx+batch_size]]
                     batch_y = train_y[perm[batch_idx:batch_idx+batch_size]]
@@ -133,7 +129,6 @@ class FitnessEvaluator:
                     optimizer.zero_grad()
                     output = model(batch_x)
 
-                    # .squeeze(), żeby uniknąć błędu wymiarów
                     loss = criterion(output.squeeze(), batch_y.squeeze())
                     loss.backward()
 
@@ -146,26 +141,56 @@ class FitnessEvaluator:
                 signals = torch.where(predictions > 0, 1.0, -1.0)
 
                 strategy_returns = signals.squeeze() * test_y.squeeze()
-
-                # Odjęcie płaskiej opłaty (np. 0.1% na zwrot dzienny ze względu na wahania kursów)
                 strategy_returns = strategy_returns - 0.001
 
-                # Bezpieczne obliczanie odchylenia standardowego (zapobieganie dzieleniu przez 0)
                 std_returns = strategy_returns.std() + 1e-9
-
-                # Obliczenie wartości Sharpe (wypakowanie liczby z tensora przez .item())
                 sharpe_ratio = ((strategy_returns.mean() / std_returns) * math.sqrt(252)).item()
 
-                # Prawidłowe obliczenie RMSE
                 mse = criterion(predictions.squeeze(), test_y.squeeze())
                 rmse = torch.sqrt(mse).item()
 
                 all_sharpes.append(sharpe_ratio)
                 all_rmses.append(rmse)
 
-        # Obliczenie średnich wartości ze wszystkich kroków Walk-Forward
         final_sharpe = float(np.mean(all_sharpes))
         final_rmse = float(np.mean(all_rmses))
 
         individual.fitness = final_sharpe
         return final_sharpe, final_rmse
+
+    def evaluate_population(self, population, max_workers=4):
+        """
+        Zrównoleglona ewaluacja całej populacji.
+        Wykorzystuje ThreadPool dla GPU i ProcessPool dla CPU.
+        """
+        worker_type = "wątków" if self.device.type == 'cuda' else "procesów"
+        print(f"Rozpoczynamy równoległą ewaluację ({max_workers} {worker_type} jednoczesnych)...")
+
+        # Dynamiczny wybór Executora
+        if self.device.type == 'cuda':
+            executor_class = concurrent.futures.ThreadPoolExecutor
+        else:
+            executor_class = concurrent.futures.ProcessPoolExecutor
+
+        future_to_ind = {}
+        with executor_class(max_workers=max_workers) as executor:
+            # Rozdzielamy zadania ewaluacji
+            for ind in population:
+                future = executor.submit(self.evaluate, ind)
+                future_to_ind[future] = ind
+
+            # Zbieramy wyniki asynchronicznie w miarę ich kończenia
+            completed = 0
+            for future in concurrent.futures.as_completed(future_to_ind):
+                ind = future_to_ind[future]
+                completed += 1
+                try:
+                    sharpe, rmse = future.result()
+                    # Przypisanie wyników do obiektu osobnika
+                    ind.fitness = sharpe
+                    ind.metrics['rmse'] = rmse
+                    print(f"[{completed:2d}/{len(population)}] Oceniono: Sharpe {sharpe:6.3f} | RMSE {rmse:.4f} | {ind.genome['model_type'].upper()}")
+                except Exception as exc:
+                    print(f"[{completed:2d}/{len(population)}] Błąd podczas uczenia modelu: {exc}")
+                    ind.fitness = -999.0
+                    ind.metrics['rmse'] = 999.0
