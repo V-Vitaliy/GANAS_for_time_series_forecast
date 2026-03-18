@@ -3,9 +3,10 @@ import torch.nn as nn
 import torch.optim as optim
 import numpy as np
 import math
+import concurrent.futures # Dodano do wielowątkowości/wieloprocesowości
 
 # Importujemy nasz hybrydowy model
-from .model import HybridModel
+from src.model import HybridModel
 
 class FitnessEvaluator:
     def __init__(self, data_2d):
@@ -157,3 +158,40 @@ class FitnessEvaluator:
 
         individual.fitness = final_sharpe
         return final_sharpe, final_rmse
+
+    def evaluate_population(self, population, max_workers=4):
+        """
+        Zrównoleglona ewaluacja całej populacji.
+        Wykorzystuje ThreadPool dla GPU i ProcessPool dla CPU.
+        """
+        worker_type = "wątków" if self.device.type == 'cuda' else "procesów"
+        print(f"Rozpoczynamy równoległą ewaluację ({max_workers} {worker_type} jednoczesnych)...")
+
+        # Dynamiczny wybór Executora
+        if self.device.type == 'cuda':
+            executor_class = concurrent.futures.ThreadPoolExecutor
+        else:
+            executor_class = concurrent.futures.ProcessPoolExecutor
+
+        future_to_ind = {}
+        with executor_class(max_workers=max_workers) as executor:
+            # Rozdzielamy zadania ewaluacji
+            for ind in population:
+                future = executor.submit(self.evaluate, ind)
+                future_to_ind[future] = ind
+
+            # Zbieramy wyniki asynchronicznie w miarę ich kończenia
+            completed = 0
+            for future in concurrent.futures.as_completed(future_to_ind):
+                ind = future_to_ind[future]
+                completed += 1
+                try:
+                    sharpe, rmse = future.result()
+                    # Przypisanie wyników do obiektu osobnika
+                    ind.fitness = sharpe
+                    ind.metrics['rmse'] = rmse
+                    print(f"[{completed:2d}/{len(population)}] Oceniono: Sharpe {sharpe:6.3f} | RMSE {rmse:.4f} | {ind.genome['model_type'].upper()}")
+                except Exception as exc:
+                    print(f"[{completed:2d}/{len(population)}] Błąd podczas uczenia modelu: {exc}")
+                    ind.fitness = -999.0
+                    ind.metrics['rmse'] = 999.0
