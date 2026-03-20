@@ -19,7 +19,6 @@ class FitnessEvaluator:
         print(f"Ewaluator używa urządzenia: {self.device.type.upper()}")
 
         # 2. PRZESŁANIE DANYCH NA GPU: Ładujemy CAŁY dataset do pamięci VRAM (jest mały, więc wejdzie bez problemu)
-        # Dzięki temu unikamy powolnego kopiowania danych z RAM do VRAM na każdej epoce!
         self.data = torch.tensor(data_2d, dtype=torch.float32).to(self.device)
 
         # Mapowanie indeksów kolumn
@@ -57,7 +56,7 @@ class FitnessEvaluator:
     def evaluate(self, individual):
         """
         Dynamiczna ewaluacja osobnika.
-        Tnie dane "w locie" i zwraca Sharpe Ratio jako Fitness.
+        Zwraca Sharpe Ratio jako Fitness.
         """
         genome = individual.genome
         seq_len = genome['seq_len']
@@ -67,7 +66,7 @@ class FitnessEvaluator:
         input_size = len(active_indices)
 
         X, y = [], []
-        # Dane są już na GPU, więc X i y też będą listami tensorów z GPU
+
         for i in range(len(self.data) - seq_len - horizon + 1):
             X.append(self.data[i:i+seq_len, active_indices])
             y.append(self.data[i+seq_len+horizon-1, self.log_returns_idx])
