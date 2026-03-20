@@ -1,5 +1,9 @@
 # Evolving Neural Networks for Stock Market Prediction (NVDA)
 
+🌐 Language / Język:
+- English 
+- [Polski](README.pl.md)
+
 This project focuses on finding an optimal trading strategy for NVIDIA (NVDA) stock using a Genetic Algorithm (GA). The algorithm automatically selects neural network architectures, hyperparameters, and the optimal feature set (Feature Selection) for time series forecasting.
 
 ---
@@ -63,7 +67,7 @@ During the development of the hybrid system (GA + Deep Learning), we progressed 
 
 **Symptoms:** Initially, our Genetic Algorithm evaluated individuals using a custom fitness function based on regression error and a penalty for the number of features:
 
-$$Fitness = \frac{1}{RMSE} + 0.2 \cdot \left(1 - \frac{\text{num\_features}}{\text{total\_features}}\right)$$
+$Fitness = \frac{1}{RMSE} + 0.2 \cdot \left(1 - \frac{num\_features}{total\_features}\right)$
 
 **Cause:** Neural networks excelled at minimizing RMSE and reducing the number of features, but in real trading, "lower error" does not always mean "higher profit." A model could make a single mistake on a massive drop and wipe out the entire deposit.
 
@@ -108,7 +112,8 @@ Following cross-validation and a stable run of 100 generations on GPU, the genet
 Analysis of the elite models' genomes (top 10% of the population) identifies the features that drive sustainable profitability in the stock market. The full survival picture is presented in Figure 1 and Table 1.
 
 >   **Figure 1.** *Feature Survival Rate: frequency of feature presence in elite individual genomes (Top 10%).*
-> `[ INSERT CHART ]`
+> ![final_research_report_pages-to-jpg-0004](https://github.com/user-attachments/assets/ab2f44c9-5319-411f-8cfd-29f29bc87d27)
+
 
 **Table 1.** *Feature survival rate in elite model genomes (Top 10%).*
 
@@ -140,7 +145,8 @@ Notably, raw price data (Open, Close, Low) survived in only 33–49% of genomes,
 ### 3.2 Architecture Comparison (MLP vs RNN vs LSTM vs LNN)
 
 >   **Figure 2.** *Architecture evolution: survival of model types in the population elite (Top 25%) across generations.*
-> `[ INSERT CHART ]`
+> ![final_research_report_pages-to-jpg-0002](https://github.com/user-attachments/assets/f9abca8e-9dd5-4f5f-9e0d-4254df7ecbcf)
+
 
 The dynamics of architectural selection (Figure 2) demonstrate a clear differentiation among the four model classes.
 
@@ -153,7 +159,8 @@ The dynamics of architectural selection (Figure 2) demonstrate a clear different
 ### 3.3 Memory Window and Prediction Horizon (seq_len vs horizon)
 
 >   **Figure 3.** *Density map: distribution of profitable strategies in the (seq_len, horizon) space. Red dots mark the Top-10 models.*
-> `[ INSERT CHART ]`
+> ![final_research_report_pages-to-jpg-0003](https://github.com/user-attachments/assets/12c85c4c-6d3e-44ee-a77a-3c5c01b7787d)
+
 
 The density map of profitable strategies (Figure 3) reveals a heterogeneous distribution of viable configurations in the hyperparameter space. The highest concentration of successful models is found around `seq_len ≈ 10–15 days` with a prediction horizon of `horizon = 4–5 days`.
 
@@ -185,7 +192,8 @@ The micro-architecture of the found model — just 1,281 trainable parameters �
 **Feature DNA:** Log_Returns, Volatility, Momentum, Log_Intraday, Daily_Range — exclusively stationary metrics, consistent with the theoretical requirements for input variables of autoregressive models.
 
 >  **Figure 4.** *Evolution progress: Sharpe Ratio dynamics (Max, Mean, Median) across 100 generations.*
-> `[ INSERT CHART ]`
+![final_research_report_pages-to-jpg-0001](https://github.com/user-attachments/assets/00890625-fc3b-40ef-b5cc-6cf7020f50b1)
+
 
 ---
 
