@@ -106,8 +106,8 @@ Po przeprowadzeniu walidacji krzyżowej i stabilnej zmianie 100 pokoleń na GPU 
 
 ### 3.1 Współczynnik Przeżycia Cech (Feature Survival Rate)
 
->  **Rysunek 1.** *Feature Survival Rate: częstotliwość występowania cech w genomach elitarnych osobników (Top 10%).*
-> ![final_research_report_pages-to-jpg-0004](https://github.com/user-attachments/assets/93347b7d-9b4b-4532-b32c-789d5683f8a2)
+ **Rysunek 1.** *Feature Survival Rate: częstotliwość występowania cech w genomach elitarnych osobników (Top 10%).*
+ ![final_research_report_pages-to-jpg-0004](https://github.com/user-attachments/assets/93347b7d-9b4b-4532-b32c-789d5683f8a2)
 
 
 **Tabela 1.** *Współczynnik przeżycia cech w genomach elitarnych modeli (Top 10%).*
@@ -139,8 +139,8 @@ Surowe ceny (Open, Close, Low) przeżywały jedynie w 33–49% genomów. Globaln
 
 ### 3.2 Porównanie Architektur (MLP vs RNN vs LSTM vs LNN)
 
-> **Rysunek 2.** *Ewolucja architektur: przeżywalność typów modeli w elicie populacji (Top 25%) według pokoleń.*
-> ![final_research_report_pages-to-jpg-0002](https://github.com/user-attachments/assets/6e1fe101-5223-4712-9884-037462f4611c)
+ **Rysunek 2.** *Ewolucja architektur: przeżywalność typów modeli w elicie populacji (Top 25%) według pokoleń.*
+![final_research_report_pages-to-jpg-0002](https://github.com/user-attachments/assets/6e1fe101-5223-4712-9884-037462f4611c)
 
 **MLP** — wysoka szybkość uczenia, lecz brak zdolności do uchwycenia zależności czasowych.
 
@@ -150,8 +150,8 @@ Surowe ceny (Open, Close, Low) przeżywały jedynie w 33–49% genomów. Globaln
 
 ### 3.3 Wpływ Okna Pamięci i Horyzontu Prognozy (seq_len vs horizon)
 
->  **Rysunek 3.** *Mapa gęstości: rozkład zyskownych strategii w przestrzeni (seq_len, horizon). Czerwonymi punktami — Top-10 modeli.*
-> ![final_research_report_pages-to-jpg-0003](https://github.com/user-attachments/assets/fa66d9eb-f9bd-4a76-84a0-33386c95ac9e)
+  **Rysunek 3.** *Mapa gęstości: rozkład zyskownych strategii w przestrzeni (seq_len, horizon). Czerwonymi punktami — Top-10 modeli.*
+ ![final_research_report_pages-to-jpg-0003](https://github.com/user-attachments/assets/fa66d9eb-f9bd-4a76-84a0-33386c95ac9e)
 
 
 Najwyższe zagęszczenie udanych modeli obserwuje się w strefie `seq_len ≈ 10–15 dni` przy `horizon = 4–5 dni` — zgodnie z wnioskiem EDA o braku istotnych autokorelacji po 10. opóźnieniu.
